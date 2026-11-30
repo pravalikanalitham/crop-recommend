@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crop Recommender</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="Crop Recommender">
+        <img src="images/logo.png" alt="Crop Recommender Logo">
+        <span><b>Crop Recommender</b></span>
+      </a>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="nav">
+        <button class="nav-link active" data-page="overview"><span>▦</span> Overview</button>
+        <button class="nav-link" data-page="recommend"><span>✳</span> Crop recommendation</button>
+        <button class="nav-link" data-page="profit"><span>₹</span> Profit planner</button>
+        <button class="nav-link" data-page="risk"><span>⌁</span> Risk radar</button>
+        <button class="nav-link" data-page="soil"><span>◉</span> Soil tracker</button>
+        <button class="nav-link" data-page="doctor"><span>✚</span> Crop doctor</button>
+        <button class="nav-link" data-page="scenario"><span>⇄</span> What-if lab</button>
+        <button class="nav-link" data-page="history"><span>◷</span> Farm history</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="help-card">
+          <span class="help-icon">✦</span>
+          <b>Small steps. Better harvests.</b>
+          <p>Use your field data to make more informed decisions.</p>
+        </div>
+        <div class="profile">
+          <div class="avatar">F</div>
+          <div><b>Farm workspace</b><small>Local demo profile</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+        <div class="crumb">Workspace <span>/</span> <b id="crumbName">Overview</b></div>
+        <div class="top-actions"><span class="status-dot"></span><span id="connectionText">Checking API</span><button
+            class="outline-btn" id="refreshBtn">Refresh</button></div>
+      </header>
+
+      <section class="page active" id="page-overview">
+        <div class="welcome-row">
+          <div>
+            <p class="eyebrow">YOUR FARM, AT A GLANCE</p>
+            <h1>Good decisions<br>start with good data.</h1>
+            <p class="muted intro">A clearer view of crop suitability, field conditions and farm economics.</p>
+          </div>
+          <div class="welcome-art">
+            <div class="sun"></div>
+            <div class="hill hill-back"></div>
+            <div class="hill hill-front"></div>
+            <div class="plant plant-one">♧</div>
+            <div class="plant plant-two">♧</div>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <article class="stat-card"><span class="stat-label">Saved recommendations</span><strong
+              id="statRecommendations">—</strong><small>From your farm history</small></article>
+          <article class="stat-card"><span class="stat-label">Soil records</span><strong
+              id="statSoil">—</strong><small>Measurements saved</small></article>
+          <article class="stat-card"><span class="stat-label">Latest top crop</span><strong class="stat-crop"
+              id="statCrop">Not yet</strong><small>Based on your last prediction</small></article>
+        </div>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">GET STARTED</p>
+            <h2>Your decision tools</h2>
+          </div>
+        </div>
+        <div class="tool-grid">
+          <button class="tool-card" data-go="recommend"><span class="tool-icon green">✳</span><b>Find suitable crops</b>
+            <p>Use your soil and climate readings to get model-based recommendations.</p><span class="tool-arrow">Open
+              tool ↗</span>
+          </button>
+          <button class="tool-card" data-go="profit"><span class="tool-icon yellow">₹</span><b>Compare crop returns</b>
+            <p>Estimate revenue, costs and net returns using your own local figures.</p><span class="tool-arrow">Open
+              tool ↗</span>
+          </button>
+          <button class="tool-card" data-go="scenario"><span class="tool-icon blue">⇄</span><b>Test a what-if</b>
+            <p>Change one or more conditions and compare the model's output.</p><span class="tool-arrow">Open tool
+              ↗</span>
+          </button>
+          <button class="tool-card" data-go="doctor"><span class="tool-icon rose">✚</span><b>Ask the crop doctor</b>
+            <p>Describe a crop concern and get a first-step checklist.</p><span class="tool-arrow">Open tool ↗</span>
+          </button>
+        </div>
+        <div class="notice"><b>About the insights</b><span>Model confidence is not a guarantee of success. Profit
+            figures are estimates based on figures you enter. Risk indicators are screening signals, not measured
+            crop-failure probabilities.</span></div>
+      </section>
+
+      <section class="page" id="page-recommend">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">MODEL-POWERED INSIGHT</p>
+            <h1>Crop recommendation</h1>
+            <p class="muted">Enter the same field and season details used by the trained model.</p>
+          </div><span class="tag">Random Forest model</span>
+        </div>
+        <form id="recommendForm" class="panel">
+          <div class="panel-title">
+            <div>
+              <h2>Field conditions</h2>
+              <p>Use recent soil test and weather readings where possible.</p>
+            </div><span class="step">01 / INPUT</span>
+          </div>
+          <div class="form-grid">
+            <label>Temperature <span>°C</span><input name="Temperature" type="number" step="any" required
+                placeholder="e.g. 26.5"></label>
+            <label>Humidity <span>%</span><input name="Humidity" type="number" step="any" required
+                placeholder="e.g. 70"></label>
+            <label>Rainfall <span>mm</span><input name="Rainfall" type="number" step="any" required
+                placeholder="e.g. 110"></label>
+            <label>Soil pH <span>pH</span><input name="PH" type="number" step="any" required
+                placeholder="e.g. 6.4"></label>
+            <label>Nitrogen <span>dataset unit</span><input name="Nitrogen" type="number" step="any" required
+                placeholder="e.g. 60"></label>
+            <label>Phosphorous <span>dataset unit</span><input name="Phosphorous" type="number" step="any" required
+                placeholder="e.g. 70"></label>
+            <label>Potassium <span>dataset unit</span><input name="Potassium" type="number" step="any" required
+                placeholder="e.g. 65"></label>
+            <label>Carbon <span>dataset unit</span><input name="Carbon" type="number" step="any" required
+                placeholder="e.g. 1.4"></label>
+            <label>Soil type<select name="Soil" required>
+                <option value="">Choose soil type</option>
+                <option>Acidic Soil</option>
+                <option>Alkaline Soil</option>
+                <option>Loamy Soil</option>
+                <option>Neutral Soil</option>
+                <option>Peaty Soil</option>
+              </select></label>
+            <label>Primary season<select name="Season" required>
+                <option value="">Choose season</option>
+                <option>Kharif</option>
+                <option>Perennial</option>
+                <option>Rabi</option>
+                <option>Year-round</option>
+                <option>Zaid</option>
+              </select></label>
+            <label>Secondary season<select name="Secondary_Season" required>
+                <option value="">Choose secondary season</option>
+                <option>Kharif</option>
+                <option>Rabi</option>
+                <option>Zaid</option>
+              </select></label>
+          </div>
+          <div id="rangeWarnings" class="range-warnings" hidden></div>
+          <div class="form-actions"><span class="muted tiny">Inputs are saved with your prediction when MongoDB is
+              connected.</span><button class="primary-btn" type="submit" id="recommendBtn">Get recommendations
+              <span>→</span></button></div>
+        </form>
+        <div id="recommendResults" class="results-area"></div>
+      </section>
+
+      <section class="page" id="page-profit">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">FARM ECONOMICS</p>
+            <h1>Profit planner</h1>
+            <p class="muted">Compare possible returns with your own local market and cost estimates.</p>
+          </div><span class="tag">Editable assumptions</span>
+        </div>
+        <div class="two-col">
+          <form id="profitForm" class="panel">
+            <div class="panel-title">
+              <div>
+                <h2>Crop economics</h2>
+                <p>Enter figures for one acre or your chosen area.</p>
+              </div>
+            </div>
+            <label>Crop name<input id="profitCrop" placeholder="e.g. rice" required></label>
+            <label>Expected yield (kg)<input id="yield" type="number" min="0" step="any" placeholder="e.g. 2200"
+                required></label>
+            <label>Expected selling price (₹ / kg)<input id="price" type="number" min="0" step="any"
+                placeholder="e.g. 24" required></label>
+            <label>Total cultivation cost (₹)<input id="cost" type="number" min="0" step="any" placeholder="e.g. 28000"
+                required></label>
+            <button class="primary-btn full" type="submit">Calculate estimate →</button>
+          </form>
+          <div class="panel profit-output" id="profitOutput">
+            <div class="empty-state"><span>₹</span>
+              <h3>Your estimate will appear here</h3>
+              <p>Enter yield, selling price and cultivation costs to calculate gross revenue and net return.</p>
+            </div>
+          </div>
+        </div>
+        <div class="notice"><b>Important</b><span>This is a user-input calculator, not a live mandi price feed or
+            guaranteed profit forecast. Include labour, irrigation, transport, rent and other costs in your
+            estimate.</span></div>
+      </section>
+
+      <section class="page" id="page-risk">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">FIELD SCREENING</p>
+            <h1>Crop risk radar</h1>
+            <p class="muted">A transparent check of how readings sit within the training dataset.</p>
+          </div><span class="tag">Heuristic indicator</span>
+        </div>
+        <div class="panel">
+          <div class="empty-state" id="riskEmpty"><span>⌁</span>
+            <h3>Start with your field readings</h3>
+            <p>Run a crop recommendation first. The radar will summarize range-based input flags.</p><button
+              class="primary-btn" data-go="recommend">Enter field data →</button>
+          </div>
+          <div id="riskContent" hidden></div>
+        </div>
+        <div class="notice"><b>How to read this</b><span>This is not a crop-failure probability and does not know
+            crop-specific disease pressure, pests, irrigation access or forecast weather. It flags inputs near or
+            outside the observed dataset boundaries only.</span></div>
+      </section>
+
+      <section class="page" id="page-soil">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">LONG-TERM FIELD RECORDS</p>
+            <h1>Soil health tracker</h1>
+            <p class="muted">Build a history of soil readings instead of relying on a single test.</p>
+          </div><span class="tag">Your measurements</span>
+        </div>
+        <div class="two-col">
+          <form class="panel" id="soilForm">
+            <div class="panel-title">
+              <div>
+                <h2>Add soil record</h2>
+                <p>Use values from a soil test report.</p>
+              </div>
+            </div>
+            <label>Record date<input id="soilDate" type="date" required></label>
+            <label>Nitrogen<input id="soilN" type="number" step="any" required></label>
+            <label>Phosphorous<input id="soilP" type="number" step="any" required></label>
+            <label>Potassium<input id="soilK" type="number" step="any" required></label>
+            <label>Soil pH<input id="soilPH" type="number" step="any" required></label>
+            <label>Carbon<input id="soilC" type="number" step="any" required></label>
+            <button class="primary-btn full" type="submit">Save soil record →</button>
+          </form>
+          <div class="panel">
+            <div class="panel-title">
+              <div>
+                <h2>Soil record history</h2>
+                <p>Changes become useful when measured consistently.</p>
+              </div>
+            </div>
+            <div id="soilHistory" class="record-list">
+              <div class="empty-state compact">No soil records saved yet.</div>
+            </div>
+          </div>
+        </div>
+        <div class="notice"><b>No invented forecasts</b><span>This tracker displays measurements you save. It does not
+            claim to predict future soil health; trends require repeated, comparable soil tests.</span></div>
+      </section>
+
+      <section class="page" id="page-doctor">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">CROP SUPPORT</p>
+            <h1>Crop doctor</h1>
+            <p class="muted">Describe what you are noticing. Get a practical first-step checklist.</p>
+          </div><span class="tag">Early guidance</span>
+        </div>
+        <div class="doctor-layout">
+          <div class="panel doctor-chat">
+            <div class="doctor-intro"><span class="doctor-avatar">✚</span>
+              <div><b>Crop Recommender/b><small>General information · Not a diagnosis</small></div><span
+                class="online">● Ready</span>
+            </div>
+            <div class="chat-messages" id="doctorMessages">
+              <div class="bot-message">Hello! Tell me which crop you are growing and what you have observed. For
+                example: “My tomato leaves have yellow patches.” I can suggest what to check next, but an agricultural
+                expert should confirm serious problems.</div>
+            </div>
+            <form id="doctorForm" class="chat-form"><input id="doctorQuestion" placeholder="Describe the crop issue..."
+                required><button class="primary-btn" type="submit">Send ↑</button></form>
+          </div>
+          <aside class="panel tips-panel">
+            <h3>For a more useful answer</h3>
+            <ul>
+              <li>Name the crop and its growth stage.</li>
+              <li>Describe which part is affected.</li>
+              <li>Say when the issue started.</li>
+              <li>Note recent rain, watering or spray activity.</li>
+            </ul>
+            <p class="tiny muted">Avoid applying pesticides or changing treatment based only on an automated suggestion.
+              Confirm with a qualified local expert.</p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-scenario">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">COMPARE BEFORE YOU DECIDE</p>
+            <h1>What-if lab</h1>
+            <p class="muted">Change a field condition and see how the model's recommendations respond.</p>
+          </div><span class="tag">Scenario comparison</span>
+        </div>
+        <div class="panel">
+          <div class="panel-title">
+            <div>
+              <h2>Scenario inputs</h2>
+              <p>Start by loading the last submitted field profile.</p>
+            </div><button class="outline-btn" id="loadLast">Load last inputs</button>
+          </div>
+          <form id="scenarioForm">
+            <div class="form-grid compact-grid">
+              <label>Temperature (°C)<input name="Temperature" type="number" step="any" required></label>
+              <label>Humidity (%)<input name="Humidity" type="number" step="any" required></label>
+              <label>Rainfall (mm)<input name="Rainfall" type="number" step="any" required></label>
+              <label>Soil pH<input name="PH" type="number" step="any" required></label>
+              <label>Nitrogen<input name="Nitrogen" type="number" step="any" required></label>
+              <label>Phosphorous<input name="Phosphorous" type="number" step="any" required></label>
+              <label>Potassium<input name="Potassium" type="number" step="any" required></label>
+              <label>Carbon<input name="Carbon" type="number" step="any" required></label>
+              <label>Soil<select name="Soil" required>
+                  <option>Acidic Soil</option>
+                  <option>Alkaline Soil</option>
+                  <option>Loamy Soil</option>
+                  <option>Neutral Soil</option>
+                  <option>Peaty Soil</option>
+                </select></label>
+              <label>Season<select name="Season" required>
+                  <option>Kharif</option>
+                  <option>Perennial</option>
+                  <option>Rabi</option>
+                  <option>Year-round</option>
+                  <option>Zaid</option>
+                </select></label>
+              <label>Secondary season<select name="Secondary_Season" required>
+                  <option>Kharif</option>
+                  <option>Rabi</option>
+                  <option>Zaid</option>
+                </select></label>
+            </div>
+            <button class="primary-btn" type="submit" id="scenarioBtn">Run scenario →</button>
+          </form>
+        </div>
+        <div id="scenarioResults" class="results-area"></div>
+      </section>
+
+      <section class="page" id="page-history">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">YOUR FARM MEMORY</p>
+            <h1>Farm history</h1>
+            <p class="muted">Review previous model recommendations saved to your database.</p>
+          </div><button class="outline-btn" id="historyRefresh">Refresh history</button>
+        </div>
+        <div class="panel">
+          <div id="historyList" class="history-list">
+            <div class="empty-state compact">Loading your records…</div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">Crop Recommender <span>·</span></footer>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+
+</html>
