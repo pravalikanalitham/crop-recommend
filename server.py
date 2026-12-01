@@ -1,364 +1,364 @@
 import os
-from datetime import datetime, date
-from decimal import Decimal
+from datetime import datetime, timezone
 from typing import Optional
 
 import requests
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, text, bindparam
+from pydantic import BaseModel, Field as PydanticField
+from sqlalchemy import (
+    create_engine, Column, Integer, String, Float, DateTime, Date, JSON,
+    ForeignKey, text
+)
+from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
 
-MODEL_API_URL = os.getenv("MODEL_API_URL", "https://crop-recommendation-api-t9pk.onrender.com").rstrip("/")
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-if DATABASE_URL.startswith("mysql://"):
-    DATABASE_URL = "mysql+pymysql://" + DATABASE_URL[len("mysql://"):]
-DB_SSL = os.getenv("DB_SSL", "").lower() in ("1", "true", "yes")  # true for most cloud MySQL hosts
+load_dotenv()  # Reads local .env; hosted services should use their environment settings.
 
-NUMERIC_INPUTS = ["Temperature", "Humidity", "Rainfall", "PH", "Nitrogen", "Phosphorous", "Potassium", "Carbon"]
-CATEGORY_INPUTS = ["Soil", "Season", "Secondary_Season"]
+MODEL_API_URL = os.getenv(
+    "MODEL_API_URL",
+    "https://crop-recommendation-api-t9pk.onrender.com"
+).rstrip("/")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "mysql+pymysql://root:Pramisri%402008@127.0.0.1:3306/crop_recommender"
+)
 
-app = FastAPI(title="Crop Recommender API", version="4.0.0")
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    pool_recycle=1800,
+    connect_args={"connect_timeout": 10},
+)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+Base = declarative_base()
+
+app = FastAPI(title="Crop Recommender API", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict to your deployed frontend domain before public release.
+    allow_origins=os.getenv("CORS_ORIGINS", "*").split(","),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-engine = None
-if DATABASE_URL:
-    connect_args = {}
-    if DB_SSL:
-        import certifi
-        connect_args["ssl"] = {"ca": certifi.where()}
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_recycle=280, connect_args=connect_args)
+
+class FieldRow(Base):
+    __tablename__ = "fields"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(150), nullable=False)
+    location = Column(String(255), nullable=True)
+    soil = Column(String(100), nullable=True)
+    area_acres = Column(Float, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
-def init_db():
-    """Apply schema.sql (CREATE TABLE IF NOT EXISTS + seed data)."""
-    if engine is None:
-        return
-    try:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
-        with open(path, encoding="utf-8") as f:
-            sql = "\n".join(l for l in f.read().splitlines() if not l.strip().startswith("--"))
-        with engine.begin() as conn:
-            for stmt in sql.split(";"):
-                if stmt.strip():
-                    conn.execute(text(stmt))
-    except Exception as exc:
-        print("DB init warning:", exc)
+class RecommendationRow(Base):
+    __tablename__ = "recommendations"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    inputs = Column(JSON, nullable=False)
+    recommendations = Column(JSON, nullable=False)
+    field_id = Column(Integer, ForeignKey("fields.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
 
 
-init_db()
-
-
-# ---------------------------------------------------------------- models
-class FieldIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    location: Optional[str] = Field(default=None, max_length=120)
-    soil: Optional[str] = Field(default=None, max_length=40)
-    area_acres: Optional[float] = Field(default=None, ge=0, le=999999)
+class SoilRecordRow(Base):
+    __tablename__ = "soil_records"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    date = Column(Date, nullable=False)
+    Nitrogen = Column(Float, nullable=False)
+    Phosphorous = Column(Float, nullable=False)
+    Potassium = Column(Float, nullable=False)
+    PH = Column(Float, nullable=False)
+    Carbon = Column(Float, nullable=False)
+    field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
 
 
 class RecommendationRequest(BaseModel):
     inputs: dict
     save: bool = True
-    field_id: Optional[str] = None
+    field_id: Optional[int] = None
 
 
 class SoilRecord(BaseModel):
     date: str
-    Nitrogen: float = Field(ge=0)
-    Phosphorous: float = Field(ge=0)
-    Potassium: float = Field(ge=0)
-    PH: float = Field(ge=0, le=14)
-    Carbon: float = Field(ge=0)
-    field_id: Optional[str] = None
+    Nitrogen: float
+    Phosphorous: float
+    Potassium: float
+    PH: float
+    Carbon: float
+    field_id: Optional[int] = None
+
+
+class FieldCreate(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=150)
+    location: Optional[str] = None
+    soil: Optional[str] = None
+    area_acres: Optional[float] = PydanticField(default=None, ge=0)
+
+
+class FieldUpdate(FieldCreate):
+    pass
 
 
 class DoctorRequest(BaseModel):
-    question: str = Field(min_length=3, max_length=1500)
+    question: str = PydanticField(min_length=3, max_length=1500)
 
 
-# ---------------------------------------------------------------- helpers
-def db_ready():
-    if engine is None:
-        raise HTTPException(status_code=503, detail="Database is not configured. Set DATABASE_URL in the environment.")
-
-
-def clean(d):
-    for k, v in list(d.items()):
-        if isinstance(v, (datetime, date)):
-            d[k] = v.isoformat()
-        elif isinstance(v, Decimal):
-            d[k] = float(v)
-    if "id" in d:
-        d["_id"] = str(d["id"])
-    return d
-
-
-def fetch_all(sql, **params):
-    db_ready()
-    with engine.connect() as conn:
-        return [clean(dict(r)) for r in conn.execute(text(sql), params).mappings()]
-
-
-def fetch_one(sql, **params):
-    rows = fetch_all(sql, **params)
-    return rows[0] if rows else None
-
-
-def execute(sql, **params):
-    db_ready()
-    with engine.begin() as conn:
-        return conn.execute(text(sql), params)
-
-
-def lookup_id(table, name, label):
-    """Resolve a category name (Soil / Season) to its lookup-table id."""
-    row = fetch_one(f"SELECT id FROM {table} WHERE name = :n", n=str(name).strip())
-    if not row:
-        valid = ", ".join(r["name"] for r in fetch_all(f"SELECT name FROM {table} ORDER BY id"))
-        raise HTTPException(status_code=422, detail=f"{label} must be one of: {valid}")
-    return row["id"]
-
-
-def check_field(field_id):
-    if field_id in (None, ""):
-        return None
+def get_db():
+    db = SessionLocal()
     try:
-        fid = int(field_id)
-    except (TypeError, ValueError):
+        yield db
+    finally:
+        db.close()
+
+
+def require_field(db, field_id):
+    if field_id is None:
+        return
+    if db.get(FieldRow, field_id) is None:
         raise HTTPException(status_code=404, detail="Field not found")
-    if not fetch_one("SELECT id FROM fields WHERE id=:i", i=fid):
-        raise HTTPException(status_code=404, detail="Field not found")
-    return fid
 
 
-def parse_date(value):
-    try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail="date must look like YYYY-MM-DD")
+def field_dict(row):
+    return {
+        "_id": str(row.id),
+        "name": row.name,
+        "location": row.location,
+        "soil": row.soil,
+        "area_acres": row.area_acres,
+    }
 
 
-# ---------------------------------------------------------------- basic
+def recommendation_dict(row):
+    created = row.created_at
+    return {
+        "_id": str(row.id),
+        "inputs": row.inputs,
+        "recommendations": row.recommendations,
+        "field_id": str(row.field_id) if row.field_id is not None else None,
+        "created_at": created.isoformat() if created else None,
+    }
+
+
+def soil_dict(row):
+    return {
+        "_id": str(row.id),
+        "date": row.date.isoformat(),
+        "Nitrogen": row.Nitrogen,
+        "Phosphorous": row.Phosphorous,
+        "Potassium": row.Potassium,
+        "PH": row.PH,
+        "Carbon": row.Carbon,
+        "field_id": str(row.field_id) if row.field_id is not None else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@app.on_event("startup")
+def create_tables():
+    # Convenient for first deployment. schema.sql is also provided for manual setup.
+    Base.metadata.create_all(bind=engine)
+
+
 @app.get("/")
 def home():
-    return {"message": "Crop Recommender API is running"}
+    return {"message": "Crop Recommender API is running", "database": "MySQL"}
 
 
 @app.get("/health")
 def health():
     model_ok = False
     try:
-        model_ok = requests.get(MODEL_API_URL + "/health", timeout=20).ok
+        response = requests.get(MODEL_API_URL + "/health", timeout=20)
+        model_ok = response.ok
     except requests.RequestException:
         pass
-    db_ok = False
-    if engine is not None:
-        try:
-            with engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            db_ok = True
-        except Exception:
-            pass
-    return {"status": "ok", "model_api": model_ok, "database": db_ok}
+
+    mysql_ok = False
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        mysql_ok = True
+    except SQLAlchemyError:
+        pass
+
+    return {"status": "ok", "model_api": model_ok, "mysql": mysql_ok}
 
 
-# ---------------------------------------------------------------- fields (CRUD)
-FIELD_SELECT = ("SELECT f.id, f.name, f.location, st.name AS soil, f.area_acres, f.created_at "
-                "FROM fields f LEFT JOIN soil_types st ON st.id = f.soil_type_id ")
-
-
-@app.post("/api/fields")
-def create_field(req: FieldIn):
-    soil_id = lookup_id("soil_types", req.soil, "Soil type") if req.soil else None
-    res = execute("INSERT INTO fields (name, location, soil_type_id, area_acres) VALUES (:n, :l, :s, :a)",
-                  n=req.name.strip(), l=req.location, s=soil_id, a=req.area_acres)
-    return fetch_one(FIELD_SELECT + "WHERE f.id=:i", i=res.lastrowid)
-
-
-@app.get("/api/fields")
-def list_fields():
-    return {"records": fetch_all(FIELD_SELECT + "ORDER BY f.created_at DESC, f.id DESC")}
-
-
-@app.put("/api/fields/{field_id}")
-def update_field(field_id: int, req: FieldIn):
-    check_field(field_id)
-    soil_id = lookup_id("soil_types", req.soil, "Soil type") if req.soil else None
-    execute("UPDATE fields SET name=:n, location=:l, soil_type_id=:s, area_acres=:a WHERE id=:i",
-            n=req.name.strip(), l=req.location, s=soil_id, a=req.area_acres, i=field_id)
-    return {"message": "Field updated"}
-
-
-@app.delete("/api/fields/{field_id}")
-def delete_field(field_id: int):
-    check_field(field_id)
-    # Foreign keys do the rest: soil_records are deleted (CASCADE), recommendations.field_id becomes NULL.
-    execute("DELETE FROM fields WHERE id=:i", i=field_id)
-    return {"message": "Field deleted"}
-
-
-# ---------------------------------------------------------------- recommendations
 @app.post("/api/recommend")
 def recommend(req: RecommendationRequest):
-    inp = req.inputs
-    for key in NUMERIC_INPUTS:
-        v = inp.get(key)
-        if not isinstance(v, (int, float)) or isinstance(v, bool):
-            raise HTTPException(status_code=422, detail=f"'{key}' is required and must be a number.")
-    for key in CATEGORY_INPUTS:
-        if not str(inp.get(key, "")).strip():
-            raise HTTPException(status_code=422, detail=f"'{key}' is required.")
-    soil_id = lookup_id("soil_types", inp["Soil"], "Soil")
-    season_id = lookup_id("seasons", inp["Season"], "Season")
-    season2_id = lookup_id("seasons", inp["Secondary_Season"], "Secondary_Season")
-    field_id = check_field(req.field_id)
-
     try:
-        response = requests.post(MODEL_API_URL + "/recommend", json=inp, timeout=90)
+        response = requests.post(MODEL_API_URL + "/recommend", json=req.inputs, timeout=90)
         response.raise_for_status()
         result = response.json()
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Model API request failed: {exc}")
-    recs = result.get("recommendations", [])
 
+    recs = result.get("recommendations", [])
     if req.save:
-        db_ready()
+        db = SessionLocal()
         try:
-            with engine.begin() as conn:  # one transaction: all rows or none
-                rec_id = conn.execute(text(
-                    "INSERT INTO recommendations (field_id, temperature, humidity, rainfall, ph, nitrogen, "
-                    "phosphorous, potassium, carbon, soil_type_id, season_id, secondary_season_id) VALUES "
-                    "(:f, :t, :h, :r, :ph, :n, :p, :k, :c, :s, :se, :se2)"),
-                    {"f": field_id, "t": inp["Temperature"], "h": inp["Humidity"], "r": inp["Rainfall"],
-                     "ph": inp["PH"], "n": inp["Nitrogen"], "p": inp["Phosphorous"], "k": inp["Potassium"],
-                     "c": inp["Carbon"], "s": soil_id, "se": season_id, "se2": season2_id}).lastrowid
-                rank = 0
-                for r in recs[:3]:
-                    crop = str(r.get("crop", "")).strip()
-                    if not crop:
-                        continue
-                    rank += 1
-                    conn.execute(text("INSERT IGNORE INTO crops (name) VALUES (:n)"), {"n": crop})
-                    crop_id = conn.execute(text("SELECT id FROM crops WHERE name=:n"), {"n": crop}).scalar()
-                    conn.execute(text("INSERT INTO recommendation_results (recommendation_id, rank_no, crop_id, confidence) "
-                                      "VALUES (:r, :k, :c, :f)"),
-                                 {"r": rec_id, "k": rank, "c": crop_id,
-                                  "f": max(0, min(100, float(r.get("confidence") or 0)))})
+            require_field(db, req.field_id)
+            row = RecommendationRow(
+                inputs=req.inputs,
+                recommendations=recs,
+                field_id=req.field_id,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(row)
+            db.commit()
         except SQLAlchemyError as exc:
-            raise HTTPException(status_code=500, detail=f"Could not save recommendation: {exc.__class__.__name__}")
+            db.rollback()
+            raise HTTPException(status_code=503, detail=f"MySQL save failed: {exc}")
+        finally:
+            db.close()
+
     return {"message": result.get("message", "Prediction generated"), "recommendations": recs}
 
 
 @app.get("/api/history")
-def history(limit: int = 30):
-    limit = max(1, min(limit, 100))
-    rows = fetch_all(
-        "SELECT r.id, r.field_id, r.created_at, r.temperature, r.humidity, r.rainfall, r.ph, r.nitrogen, "
-        "r.phosphorous, r.potassium, r.carbon, st.name AS soil, se.name AS season, se2.name AS secondary_season "
-        "FROM recommendations r "
-        "JOIN soil_types st ON st.id = r.soil_type_id "
-        "JOIN seasons se ON se.id = r.season_id "
-        "JOIN seasons se2 ON se2.id = r.secondary_season_id "
-        "ORDER BY r.created_at DESC, r.id DESC LIMIT :l", l=limit)
-    results = {}
-    if rows:
-        stmt = text("SELECT rr.recommendation_id, rr.rank_no, c.name AS crop, rr.confidence "
-                    "FROM recommendation_results rr JOIN crops c ON c.id = rr.crop_id "
-                    "WHERE rr.recommendation_id IN :ids ORDER BY rr.recommendation_id, rr.rank_no"
-                    ).bindparams(bindparam("ids", expanding=True))
-        with engine.connect() as conn:
-            for x in conn.execute(stmt, {"ids": [r["id"] for r in rows]}).mappings():
-                results.setdefault(x["recommendation_id"], []).append(
-                    {"crop": x["crop"], "confidence": float(x["confidence"])})
-    out = []
-    for r in rows:
-        out.append({
-            "_id": r["_id"], "field_id": r["field_id"], "created_at": r["created_at"],
-            "inputs": {"Temperature": r["temperature"], "Humidity": r["humidity"], "Rainfall": r["rainfall"],
-                       "PH": r["ph"], "Nitrogen": r["nitrogen"], "Phosphorous": r["phosphorous"],
-                       "Potassium": r["potassium"], "Carbon": r["carbon"], "Soil": r["soil"],
-                       "Season": r["season"], "Secondary_Season": r["secondary_season"]},
-            "recommendations": results.get(r["id"], []),
-        })
-    return {"records": out}
-
-
-@app.delete("/api/history/{record_id}")
-def delete_history(record_id: int):
-    if not fetch_one("SELECT id FROM recommendations WHERE id=:i", i=record_id):
-        raise HTTPException(status_code=404, detail="Record not found")
-    execute("DELETE FROM recommendations WHERE id=:i", i=record_id)  # results cascade
-    return {"message": "Recommendation deleted"}
-
-
-# ---------------------------------------------------------------- soil records (CRUD)
-SOIL_SELECT = ("SELECT id, field_id, record_date AS date, nitrogen AS Nitrogen, phosphorous AS Phosphorous, "
-               "potassium AS Potassium, ph AS PH, carbon AS Carbon, created_at FROM soil_records ")
+def history(limit: int = 30, field_id: Optional[int] = None):
+    db = SessionLocal()
+    try:
+        query = db.query(RecommendationRow)
+        if field_id is not None:
+            query = query.filter(RecommendationRow.field_id == field_id)
+        rows = query.order_by(RecommendationRow.created_at.desc()).limit(max(1, min(limit, 100))).all()
+        return {"records": [recommendation_dict(row) for row in rows]}
+    finally:
+        db.close()
 
 
 @app.post("/api/soil")
-def save_soil(rec: SoilRecord):
-    field_id = check_field(rec.field_id)
-    execute("INSERT INTO soil_records (field_id, record_date, nitrogen, phosphorous, potassium, ph, carbon) "
-            "VALUES (:f, :d, :n, :p, :k, :ph, :c)",
-            f=field_id, d=parse_date(rec.date), n=rec.Nitrogen, p=rec.Phosphorous,
-            k=rec.Potassium, ph=rec.PH, c=rec.Carbon)
-    return {"message": "Soil record saved"}
+def save_soil(record: SoilRecord):
+    db = SessionLocal()
+    try:
+        require_field(db, record.field_id)
+        try:
+            parsed_date = datetime.strptime(record.date, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=422, detail="date must use YYYY-MM-DD format")
+
+        row = SoilRecordRow(
+            date=parsed_date,
+            Nitrogen=record.Nitrogen,
+            Phosphorous=record.Phosphorous,
+            Potassium=record.Potassium,
+            PH=record.PH,
+            Carbon=record.Carbon,
+            field_id=record.field_id,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(row)
+        db.commit()
+        return {"message": "Soil record saved"}
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=f"MySQL save failed: {exc}")
+    finally:
+        db.close()
 
 
 @app.get("/api/soil")
 def soil_history(limit: int = 30, field_id: Optional[int] = None):
-    limit = max(1, min(limit, 100))
-    if field_id is not None:
-        rows = fetch_all(SOIL_SELECT + "WHERE field_id=:f ORDER BY record_date DESC, id DESC LIMIT :l", f=field_id, l=limit)
-    else:
-        rows = fetch_all(SOIL_SELECT + "ORDER BY record_date DESC, id DESC LIMIT :l", l=limit)
-    return {"records": rows}
-
-
-@app.put("/api/soil/{record_id}")
-def update_soil(record_id: int, rec: SoilRecord):
-    if not fetch_one("SELECT id FROM soil_records WHERE id=:i", i=record_id):
-        raise HTTPException(status_code=404, detail="Record not found")
-    field_id = check_field(rec.field_id)
-    execute("UPDATE soil_records SET field_id=:f, record_date=:d, nitrogen=:n, phosphorous=:p, potassium=:k, "
-            "ph=:ph, carbon=:c WHERE id=:i",
-            f=field_id, d=parse_date(rec.date), n=rec.Nitrogen, p=rec.Phosphorous, k=rec.Potassium,
-            ph=rec.PH, c=rec.Carbon, i=record_id)
-    return {"message": "Soil record updated"}
-
-
-@app.delete("/api/soil/{record_id}")
-def delete_soil(record_id: int):
-    if not fetch_one("SELECT id FROM soil_records WHERE id=:i", i=record_id):
-        raise HTTPException(status_code=404, detail="Record not found")
-    execute("DELETE FROM soil_records WHERE id=:i", i=record_id)
-    return {"message": "Soil record deleted"}
+    db = SessionLocal()
+    try:
+        query = db.query(SoilRecordRow)
+        if field_id is not None:
+            query = query.filter(SoilRecordRow.field_id == field_id)
+        rows = query.order_by(SoilRecordRow.date.desc(), SoilRecordRow.id.desc()).limit(max(1, min(limit, 100))).all()
+        return {"records": [soil_dict(row) for row in rows]}
+    finally:
+        db.close()
 
 
 @app.get("/api/summary")
 def summary():
-    n = lambda t: fetch_one(f"SELECT COUNT(*) AS n FROM {t}")["n"]
-    latest = fetch_one(
-        "SELECT c.name AS crop FROM recommendations r "
-        "JOIN recommendation_results rr ON rr.recommendation_id = r.id AND rr.rank_no = 1 "
-        "JOIN crops c ON c.id = rr.crop_id ORDER BY r.created_at DESC, r.id DESC LIMIT 1")
-    top = fetch_all("SELECT c.name AS crop, COUNT(*) AS count FROM recommendation_results rr "
-                    "JOIN crops c ON c.id = rr.crop_id WHERE rr.rank_no = 1 "
-                    "GROUP BY c.name ORDER BY count DESC LIMIT 5")
-    return {"recommendations": n("recommendations"), "soil_records": n("soil_records"), "fields": n("fields"),
-            "latest_crop": latest["crop"] if latest else None, "top_crops": top}
+    db = SessionLocal()
+    try:
+        recommendation_count = db.query(RecommendationRow).count()
+        soil_count = db.query(SoilRecordRow).count()
+        latest = db.query(RecommendationRow).order_by(RecommendationRow.created_at.desc()).first()
+        crop = None
+        if latest and latest.recommendations:
+            crop = latest.recommendations[0].get("crop")
+        return {
+            "recommendations": recommendation_count,
+            "soil_records": soil_count,
+            "latest_crop": crop,
+        }
+    finally:
+        db.close()
 
 
-# ---------------------------------------------------------------- crop doctor
+@app.get("/api/fields")
+def list_fields():
+    db = SessionLocal()
+    try:
+        rows = db.query(FieldRow).order_by(FieldRow.id.desc()).all()
+        return {"records": [field_dict(row) for row in rows]}
+    finally:
+        db.close()
+
+
+@app.post("/api/fields")
+def add_field(field: FieldCreate):
+    db = SessionLocal()
+    try:
+        row = FieldRow(**field.model_dump())
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return {"message": "Field added", "record": field_dict(row)}
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=f"MySQL save failed: {exc}")
+    finally:
+        db.close()
+
+
+@app.put("/api/fields/{field_id}")
+def update_field(field_id: int, field: FieldUpdate):
+    db = SessionLocal()
+    try:
+        row = db.get(FieldRow, field_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Field not found")
+        for key, value in field.model_dump().items():
+            setattr(row, key, value)
+        db.commit()
+        db.refresh(row)
+        return {"message": "Field updated", "record": field_dict(row)}
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=f"MySQL update failed: {exc}")
+    finally:
+        db.close()
+
+
+@app.delete("/api/fields/{field_id}")
+def delete_field(field_id: int):
+    db = SessionLocal()
+    try:
+        row = db.get(FieldRow, field_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Field not found")
+        # Explicitly remove associated soil readings; recommendation history is retained
+        # with field_id cleared by the database foreign-key rule.
+        db.query(SoilRecordRow).filter(SoilRecordRow.field_id == field_id).delete(synchronize_session=False)
+        db.delete(row)
+        db.commit()
+        return {"message": "Field and its soil records deleted"}
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=f"MySQL delete failed: {exc}")
+    finally:
+        db.close()
+
+
 @app.post("/api/doctor")
 def crop_doctor(req: DoctorRequest):
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -371,14 +371,18 @@ def crop_doctor(req: DoctorRequest):
                     "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
                     "temperature": 0.2,
                     "messages": [
-                        {"role": "system", "content": (
-                            "You are an agricultural information assistant. Give cautious, "
-                            "plain-English first checks only. Ask for crop name, growth stage, "
-                            "symptom location and onset if missing. Do not claim certainty, "
-                            "do not prescribe pesticide products or dosages, and do not invent "
-                            "local diagnoses. Explain that serious or spreading problems need "
-                            "confirmation from a qualified local agronomist or agricultural "
-                            "extension officer. Keep the answer concise and practical.")},
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are an agricultural information assistant. Give cautious, "
+                                "plain-English first checks only. Ask for crop name, growth stage, "
+                                "symptom location and onset if missing. Do not claim certainty, "
+                                "do not prescribe pesticide products or dosages, and do not invent "
+                                "local diagnoses. Explain that serious or spreading problems need "
+                                "confirmation from a qualified local agronomist or agricultural "
+                                "extension officer. Keep the answer concise and practical."
+                            ),
+                        },
                         {"role": "user", "content": req.question},
                     ],
                 },
@@ -393,18 +397,18 @@ def crop_doctor(req: DoctorRequest):
     q = req.question.lower()
     tips = [
         "Record the crop name, growth stage, when the issue began and how widely it has spread.",
-        "Check whether the symptoms appear on older leaves, newer leaves, stems, roots or fruit.",
+        "Check whether symptoms appear on older leaves, newer leaves, stems, roots or fruit.",
         "Look for visible insects, webbing, fungal growth, waterlogging or recent weather changes.",
         "Compare affected plants with nearby healthy plants and take clear photos for an agricultural expert.",
     ]
     if any(w in q for w in ["yellow", "yellowing", "pale", "chlorosis"]):
-        tips += ["Yellowing can have several causes, including nutrient, water, root or disease stress. A soil test and symptom pattern are needed before identifying the cause."]
+        tips.append("Yellowing can have several causes, including nutrient, water, root or disease stress. A soil test and symptom pattern are needed before identifying the cause.")
     if any(w in q for w in ["spot", "spots", "patch", "blight", "fungus", "fungal"]):
-        tips += ["Avoid handling wet affected plants and note whether spots are spreading after humid or rainy conditions. Do not assume every spot is fungal."]
+        tips.append("Avoid handling wet affected plants and note whether spots are spreading after humid or rainy conditions. Do not assume every spot is fungal.")
     if any(w in q for w in ["wilt", "wilting", "dry"]):
-        tips += ["Check soil moisture at root depth and inspect drainage. Wilting can occur with both insufficient water and root problems."]
+        tips.append("Check soil moisture at root depth and inspect drainage. Wilting can occur with both insufficient water and root problems.")
     if any(w in q for w in ["insect", "pest", "worm", "caterpillar", "aphid"]):
-        tips += ["Inspect the underside of leaves and growing tips; note the insect appearance and approximate number before choosing any control method."]
-    answer = "Here is a safe first-check list based on the words in your description:\n\n" + "\n".join(f"• {x}" for x in tips)
+        tips.append("Inspect the underside of leaves and growing tips; note the insect appearance and approximate number before choosing any control method.")
+    answer = "Here is a safe first-check list based on your description:\n\n" + "\n".join(f"• {item}" for item in tips)
     answer += "\n\nThis is general guidance, not an AI diagnosis. Do not apply a pesticide or treatment based only on this response. Consult a local agronomist or agricultural extension officer for confirmation."
     return {"answer": answer, "type": "rule_based_guidance"}
