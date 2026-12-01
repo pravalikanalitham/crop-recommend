@@ -28,8 +28,10 @@ DATABASE_URL = os.getenv(
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,
-    pool_recycle=1800,
-    connect_args={"connect_timeout": 10},
+    connect_args={
+        "ssl_verify_cert": True,
+        "ssl_verify_identity": True,
+    }
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 Base = declarative_base()
