@@ -2,7 +2,7 @@
 // that links recommendations and soil records to a field. No login required.
 // Load BEFORE app.js:  <script src="fields.js"></script>  <script src="app.js"></script>
 (function () {
-  const BASE = (localStorage.getItem("Crop Recommender_api_base") || "http://127.0.0.1:8001").replace(/\/$/, "");
+  const BASE = (localStorage.getItem("Crop Recommender_api_base") || "https://crop-recommend-production.up.railway.app").replace(/\/$/, "");
   const SEL_KEY = "Crop Recommender_field";
   const origFetch = window.fetch.bind(window);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
