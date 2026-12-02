@@ -20,10 +20,9 @@ MODEL_API_URL = os.getenv(
     "MODEL_API_URL",
     "https://crop-recommendation-api-t9pk.onrender.com"
 ).rstrip("/")
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "mysql+pymysql://root:Pramisri%402008@127.0.0.1:3306/crop_recommender"
-)
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+if DATABASE_URL.startswith("mysql://"):
+    DATABASE_URL = DATABASE_URL.replace("mysql://", "mysql+pymysql://", 1)
 
 engine = create_engine(
     DATABASE_URL,
