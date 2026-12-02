@@ -1,3 +1,10 @@
+"""
+Crop Recommender API — MySQL edition.
+
+Frontend -> FastAPI -> (existing Render ML API + MySQL)
+Set DATABASE_URL in the environment. Example:
+mysql+pymysql://crop_user:URL_ENCODED_PASSWORD@localhost:3306/crop_recommender
+"""
 import os
 from datetime import datetime, timezone
 from typing import Optional
@@ -11,7 +18,6 @@ from sqlalchemy import (
     create_engine, Column, Integer, String, Float, DateTime, Date, JSON,
     ForeignKey, text
 )
-from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -21,20 +27,29 @@ MODEL_API_URL = os.getenv(
     "MODEL_API_URL",
     "https://crop-recommendation-api-t9pk.onrender.com"
 ).rstrip("/")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "mysql+pymysql://root:Pramisri%402008@127.0.0.1:3306/crop_recommender"
+)
+if DATABASE_URL.startswith("mysql+mysqldb://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "mysql+mysqldb://",
+        "mysql+pymysql://",
+        1
+    )
 
-DATABASE_URL = os.getenv("DATABASE_URL", "")
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL is not set")
+elif DATABASE_URL.startswith("mysql://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "mysql://",
+        "mysql+pymysql://",
+        1
+    )
 
-# Force the PyMySQL driver, whatever prefix the URL had (mysql:// or mysql+pymysql://)
-db_url = make_url(DATABASE_URL).set(drivername="mysql+pymysql")
-
-# Railway's internal network (mysql.railway.internal) is private, and its MySQL
-# uses a self-signed certificate, so certificate verification is not used here.
+print("Database driver:", DATABASE_URL.split("://")[0])
 engine = create_engine(
-    db_url,
+    DATABASE_URL,
     pool_pre_ping=True,
-    pool_recycle=300,
+    pool_recycle=1800,
     connect_args={"connect_timeout": 10},
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
