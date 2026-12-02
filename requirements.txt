@@ -5,3 +5,8 @@ pymysql
 cryptography
 python-dotenv
 pydantic
+requests
+numpy
+pandas
+scikit-learn
+joblib
