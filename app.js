@@ -1,5 +1,5 @@
 // Crop Recommender frontend. The browser talks only to the companion API server.
-const API_BASE = (localStorage.getItem("Crop Recommender_api_base") || "http://127.0.0.1:8001").replace(/\/$/, "");
+const API_BASE = (localStorage.getItem("Crop Recommender_api_base") || "https://crop-recommend-production.up.railway.app").replace(/\/$/, "");
 const MODEL_RANGES = {
   Temperature: [9.944994759, 54.77993503], Humidity: [10.19958939, 99.64634809],
   Rainfall: [20.75707821, 385.086491], PH: [3.686161562, 9.407343312],
